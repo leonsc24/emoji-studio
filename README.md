@@ -9,3 +9,7 @@ Node 22: `npm install` then `npm run dev`.
 ## Cloudflare Workers Builds
 
 Production branch `main`, root directory repository root, build command `npm run build`, deploy command `npx wrangler deploy`. The committed configuration includes the assets directory and compatibility date.
+
+## TGS experimental export
+
+GIF frames are traced to grouped Lottie rectangle shapes and gzip-compressed to TGS. No raster images are embedded. Default format is TGS. Detail can be reduced to meet the size cap; the preview is the source GIF. Telegram acceptance is not yet verified. WEBM remains available.

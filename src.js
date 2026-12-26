@@ -1,6 +1,7 @@
 import {FFmpeg} from '@ffmpeg/ffmpeg';
 import {toBlobURL} from '@ffmpeg/util';
 import {zipSync} from 'fflate';
+import {traceTgs} from './tgs.js';
 const $=id=>document.getElementById(id);
 const files=[];let encoder=null, busy=false, cancelled=false, capture=null, coreAssets=null;
 const supported=/\.(gif|mp4|mov|webm|png|jpe?g)$/i;
@@ -14,16 +15,16 @@ function render(){
  if(!files.length){let p=document.createElement('p');p.textContent='No animations selected.';$('queue').append(p);}
  files.forEach((f,i)=>{
   const row=document.createElement('div');row.className='item';
-  const media=document.createElement(f.outputURL||/\.(mp4|mov|webm)$/i.test(f.file.name)?'video':'img');media.className='thumb';if(!busy)media.src=f.outputURL||f.url;
+  const media=document.createElement((f.outputURL&&!f.name?.endsWith('.tgs'))||/\.(mp4|mov|webm)$/i.test(f.file.name)?'video':'img');media.className='thumb';if(!busy)media.src=f.name?.endsWith('.tgs')?f.url:(f.outputURL||f.url);
   if(media.tagName==='VIDEO'){media.muted=true;media.loop=true;media.autoplay=true;media.playsInline=true;media.preload='metadata';}
   const info=document.createElement('div'),name=document.createElement('div'),detail=document.createElement('div');name.className='filename';name.textContent=f.file.name;detail.className='small '+(f.bytes?'ok':f.error?'bad':'');detail.textContent=f.detail||kb(f.file.size)+' · Ready';info.append(name,detail);
   const actions=document.createElement('div');
-  if(f.bytes){const a=document.createElement('a');a.className='button secondary';a.href=f.outputURL;a.download=f.name;a.textContent='WEBM';actions.append(a);}
+  if(f.bytes){const a=document.createElement('a');a.className='button secondary';a.href=f.outputURL;a.download=f.name;a.textContent=f.name.endsWith('.tgs')?'TGS':'WEBM';actions.append(a);}
   const x=document.createElement('button');x.className='secondary';x.textContent='×';x.setAttribute('aria-label','Remove '+f.file.name);x.disabled=busy;x.onclick=()=>{removeOutput(f);URL.revokeObjectURL(f.url);files.splice(i,1);render();};actions.append(x);
   row.append(media,info,actions);$('queue').append(row);
  });
  $('run').disabled=busy||!files.length;$('clear').disabled=busy||!files.length;$('zip').disabled=busy||!files.some(f=>f.bytes);$('stop').disabled=!busy;$('files').disabled=busy;
- for(const id of ['fps','seconds','scale','margin','crop','trim'])$(id).disabled=busy;
+ for(const id of ['format','fps','seconds','scale','margin','crop','trim'])$(id).disabled=busy;
 }
 function add(list){if(busy)return;for(const file of list){if(!supported.test(file.name)){log('[skip] Unsupported: '+file.name);continue;}if(file.size>50*1024*1024){log('[skip] 50 MB input limit: '+file.name);continue;}if(files.length>=150){log('[skip] Queue limit: 150 files');break;}files.push({file,url:URL.createObjectURL(file)});}render();}
 $('drop').onclick=()=>{if(!busy)$('files').click();};$('drop').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('drop').click();}};
@@ -65,7 +66,7 @@ function check(data,size){const v=data.streams.find(s=>s.codec_type==='video'),f
  if(!v||v.codec_name!=='vp9'||v.width!==100||v.height!==100||!fps||fps>30.001||!Number.isFinite(dur)||dur>3||data.streams.some(s=>s.codec_type==='audio')||size>256000)throw Error('Output did not pass Telegram format checks');
  return {fps,dur};
 }
-function opts(){return {fps:Number($('fps').value),seconds:Number($('seconds').value),scale:$('scale').value,margin:Number($('margin').value),trim:$('trim').checked,crop:$('crop').value};}
+function opts(){return {format:$('format').value,fps:Number($('fps').value),seconds:Number($('seconds').value),scale:$('scale').value,margin:Number($('margin').value),trim:$('trim').checked,crop:$('crop').value};}
 function outputName(f,i,crop){return String(i+1).padStart(3,'0')+'-'+f.file.name.replace(/\.[^.]+$/,'').replace(/[^a-zA-Z0-9_-]+/g,'-').slice(0,80)+(crop==='full'?'':'-'+crop)+'.webm';}
 async function convert(ff,f,o,i){
  const ext=f.file.name.split('.').pop().toLowerCase(),input='input.'+ext,out='output.webm';
@@ -96,18 +97,17 @@ async function convert(ff,f,o,i){
 $('run').onclick=async()=>{
  if(busy)return;busy=true;cancelled=false;progress(0);render();const settings=opts();
  try{
-  await load();
+  if(settings.format==='webm')await load();else log('[engine] Native vector tracing · v0.2.0');
   for(let i=0;i<files.length&&!cancelled;i++){
    const f=files[i];removeOutput(f);f.error=false;f.detail='Converting…';status('Converting '+(i+1)+' / '+files.length);log('[file] '+f.file.name);render();
    for(let attempt=0;attempt<2&&!cancelled;attempt++){
     try{
-     const ff=await load();
-     await convert(ff,f,attempt===0?settings:{...settings,trim:false},i);
+     if(settings.format==='tgs'){const r=await traceTgs(f.file,settings,log,()=>cancelled);f.bytes=r.bytes;f.name=outputName(f,i,settings.crop).replace(/\.webm$/,'.tgs');f.outputURL=URL.createObjectURL(new Blob([r.bytes],{type:'application/x-tgsticker'}));f.detail='✓ '+kb(r.bytes.length)+' · '+r.duration.toFixed(2)+'s · 60 FPS · '+r.w+'×'+r.h+' trace';}else{const ff=await load();await convert(ff,f,attempt===0?settings:{...settings,trim:false},i);}
      f.error=false;log('[ok] '+f.name+' · '+f.detail);break;
     }catch(e){
      if(cancelled)break;
      const message=errorText(e);log('[error] '+message);
-     if(fatal(e)){
+     if(settings.format==='webm'&&fatal(e)){
       resetEncoder();log('[recovery] Discarded crashed encoder.');
       if(attempt===0){log('[retry] Fresh encoder; skip optional crop scan.');continue;}
      }

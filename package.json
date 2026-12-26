@@ -1,6 +1,6 @@
 {
   "name": "emoji-studio",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,8 +9,8 @@
     "preview": "vite preview --host 0.0.0.0"
   },
   "dependencies": {
-    "@ffmpeg/ffmpeg": "0.12.15",
-    "@ffmpeg/util": "0.12.2",
+    "@ffmpeg/ffmpeg": "0.13.0",
+    "@ffmpeg/util": "0.13.0",
     "fflate": "0.8.2"
   },
   "devDependencies": {

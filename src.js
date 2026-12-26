@@ -38,12 +38,24 @@ async function load(){
  const core='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
  const coreURL=await toBlobURL(core+'/ffmpeg-core.js','text/javascript'),wasmURL=await toBlobURL(core+'/ffmpeg-core.wasm','application/wasm');
  try{if(cancelled)throw Error('Cancelled');await ff.load({coreURL,wasmURL});}catch(e){ff.terminate();encoder=null;throw e;}finally{URL.revokeObjectURL(coreURL);URL.revokeObjectURL(wasmURL);}
- log('[engine] Ready.');return ff;
+ log('[engine] Ready. · v0.1.1');return ff;
 }
 async function exec(ff,args){const lines=[];capture=lines;try{const code=await ff.exec(args);return {code,lines};}finally{capture=null;}}
 async function del(ff,p){try{await ff.deleteFile(p);}catch{}}
-async function probe(ff,p){const out='probe.json';await del(ff,out);const code=await ff.ffprobe(['-v','error','-show_streams','-show_format','-of','json',p,'-o',out]);if(code!==0)throw Error('Could not inspect media');const data=JSON.parse(await ff.readFile(out,'utf8'));await del(ff,out);return data;}
-function check(data,size){const v=data.streams.find(s=>s.codec_type==='video'),rate=v?.avg_frame_rate?.split('/').map(Number),fps=rate&&rate[1]?rate[0]/rate[1]:0,dur=Number(data.format.duration);
+async function probe(ff,p){
+ const out='probe.json',lines=[];await del(ff,out);capture=lines;let code;
+ try{
+  code=await ff.ffprobe(['-v','error','-show_streams','-show_format','-of','json',p,'-o',out]);
+  // core 0.12.10 can return -1 after a successful ffprobe (upstream #817).
+  // Validate the newly generated metadata, not just the status code.
+  let data;try{data=JSON.parse(await ff.readFile(out,'utf8'));}catch(e){throw Error('Could not inspect '+p+' (exit '+code+'): '+(lines.slice(-5).join(' ').slice(0,450)||e.message));}
+  if(!Array.isArray(data.streams)||!data.format||!data.streams.some(s=>s.codec_type==='video'&&s.width>0&&s.height>0))throw Error('Invalid media metadata for '+p+' (exit '+code+')');
+  if(code!==0&&code!==-1)throw Error('Media inspection failed (exit '+code+'): '+lines.slice(-5).join(' ').slice(0,450));
+  return data;
+ }finally{capture=null;await del(ff,out);}
+}
+function parseRate(value){const [n,d]=String(value||'').split('/').map(Number);return d>0&&n>0?n/d:0;}
+function check(data,size){const v=data.streams.find(s=>s.codec_type==='video'),fps=parseRate(v?.avg_frame_rate)||parseRate(v?.r_frame_rate),dur=Number(data.format.duration);
  if(!v||v.codec_name!=='vp9'||v.width!==100||v.height!==100||!fps||fps>30.001||!Number.isFinite(dur)||dur>3||data.streams.some(s=>s.codec_type==='audio')||size>256000)throw Error('Output did not pass Telegram format checks');
  return {fps,dur};
 }
